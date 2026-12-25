@@ -17,7 +17,6 @@ use Fisharebest\Webtrees\Family;
 use Fisharebest\Webtrees\I18N;
 use Fisharebest\Webtrees\Individual;
 use Fisharebest\Webtrees\Tree;
-use Illuminate\Support\Collection;
 use MagicSunday\Webtrees\DescendantsChart\Configuration;
 use MagicSunday\Webtrees\DescendantsChart\Model\CoupleNode;
 use MagicSunday\Webtrees\ModuleBase\Facade\RouteAwareDataFacadeTrait;
@@ -33,7 +32,6 @@ use MagicSunday\Webtrees\ModuleBase\Processor\ImageProcessor;
 use MagicSunday\Webtrees\ModuleBase\Processor\NameProcessor;
 use MagicSunday\Webtrees\ModuleBase\Support\CompactDateFormat;
 use MagicSunday\Webtrees\ModuleBase\Support\Locale\IsoCountryMap;
-use MagicSunday\Webtrees\ModuleBase\Support\MediaPreloader;
 use MagicSunday\Webtrees\ModuleBase\Support\TextDirection;
 
 /**
@@ -105,8 +103,6 @@ final class DataFacade
      */
     public function createTreeStructure(Individual $individual): ?array
     {
-        $this->preloadMedia($individual, new MediaPreloader());
-
         $rootCouple = $this->buildCoupleStructure($individual);
 
         if (!$rootCouple instanceof CoupleNode) {
@@ -121,50 +117,6 @@ final class DataFacade
     }
 
     /**
-     * Loads the media objects of the people of each generation before the walk
-     * reads the highlight image of every person. The generations are found the
-     * way the walk finds them, so a generation holds its people, their partners
-     * unless the spouses are hidden, and the children that the descendant line
-     * follows.
-     *
-     * @param Individual     $individual     The chart subject (generation 1)
-     * @param MediaPreloader $mediaPreloader The preload of the media objects of this request
-     */
-    private function preloadMedia(Individual $individual, MediaPreloader $mediaPreloader): void
-    {
-        $hideSpouses    = $this->configuration->getHideSpouses();
-        $descendantLine = $this->configuration->getDescendantLine();
-        $people         = [$individual];
-
-        for ($generation = 1; $generation <= $this->configuration->getGenerations(); ++$generation) {
-            $generationPeople = $people;
-            $children         = [];
-
-            foreach ($people as $person) {
-                foreach ($person->spouseFamilies() as $family) {
-                    if (!$hideSpouses) {
-                        $spouse = $family->spouse($person);
-
-                        if ($spouse instanceof Individual) {
-                            $generationPeople[] = $spouse;
-                        }
-                    }
-
-                    foreach ($family->children() as $child) {
-                        if ($descendantLine->keepsLink($person->sex(), $child->sex())) {
-                            $children[] = $child;
-                        }
-                    }
-                }
-            }
-
-            $mediaPreloader->preload($individual->tree(), $generationPeople);
-
-            $people = $children;
-        }
-    }
-
-    /**
      * Recursively walk a couple node and order each family's children by
      * birthdate. Only runs in the hide-spouses code path because that is the
      * mode where mixed-family children may otherwise interleave incorrectly.
@@ -174,10 +126,8 @@ final class DataFacade
         $sorted = [];
 
         foreach ($couple->getMemberFamilies() as $entry) {
-            $sortedChildren = (new Collection($entry['children']))
-                ->sort($this->birthDateComparator())
-                ->values()
-                ->all();
+            $sortedChildren = $entry['children'];
+            usort($sortedChildren, $this->birthDateComparator());
 
             $sorted[] = [
                 'family'      => $entry['family'],
@@ -249,7 +199,7 @@ final class DataFacade
             $children = [];
 
             foreach ($family->children() as $child) {
-                if (!$descendantLine->keepsLink($individual->sex(), $child->sex())) {
+                if (!$descendantLine->keepsLink($individual->sex()->value, $child->sex()->value)) {
                     continue;
                 }
 
@@ -354,7 +304,7 @@ final class DataFacade
             ->setIsAltRtl(TextDirection::isRtl($alternativeName))
             ->setThumbnail($imageProcessor->getHighlightImageUrl())
             ->setSilhouette($imageProcessor->getSilhouetteUrl())
-            ->setSex($individual->sex())
+            ->setSex($individual->sex()->value)
             ->setBirth($dateProcessor->getBirthDate())
             ->setDeath($dateProcessor->getDeathDate())
             ->setTimespan($dateProcessor->getLifetimeDescription($this->lifetimeLabels()))

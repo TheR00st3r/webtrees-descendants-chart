@@ -11,10 +11,8 @@ declare(strict_types=1);
 
 namespace MagicSunday\Webtrees\DescendantsChart;
 
-use Aura\Router\Exception\ImmutableProperty;
-use Aura\Router\Exception\RouteAlreadyExists;
-use Fig\Http\Message\RequestMethodInterface;
 use Fisharebest\Webtrees\Auth;
+use Fisharebest\Webtrees\Http\Middleware\AuthNotRobot;
 use Fisharebest\Webtrees\I18N;
 use Fisharebest\Webtrees\Individual;
 use Fisharebest\Webtrees\Module\DescendancyChartModule;
@@ -49,11 +47,11 @@ final class Module extends DescendancyChartModule implements ModuleAssetUrlInter
     use ChartTrait;
     use ConfigTrait;
 
-    public const string ROUTE_DEFAULT = 'webtrees-descendants-chart';
+    public const string ROUTE_DEFAULT = self::class;
 
     public const string ROUTE_DEFAULT_URL = '/tree/{tree}/webtrees-descendants-chart/{xref}';
 
-    private const string GITHUB_REPO = 'magicsunday/webtrees-descendants-chart';
+    private const string GITHUB_REPO = 'TheR00st3r/webtrees-descendants-chart';
 
     /**
      * The name of the module author.
@@ -73,7 +71,7 @@ final class Module extends DescendancyChartModule implements ModuleAssetUrlInter
      * land directly on the release notes — including the "Manual / FTP
      * installation" banner and the install-ready asset zip.
      */
-    public const string CUSTOM_SUPPORT_URL = 'https://github.com/' . self::GITHUB_REPO . '/releases/latest';
+    public const string CUSTOM_SUPPORT_URL = 'https://github.com/' . self::GITHUB_REPO;
 
     public const string CUSTOM_LATEST_VERSION = 'https://api.github.com/repos/' . self::GITHUB_REPO . '/releases/latest';
 
@@ -100,17 +98,13 @@ final class Module extends DescendancyChartModule implements ModuleAssetUrlInter
      * module-base.
      *
      * @return void
-     *
-     * @throws ImmutableProperty
-     * @throws RouteAlreadyExists
      */
     #[Override]
     public function boot(): void
     {
         Registry::routeFactory()
             ->routeMap()
-            ->get(self::ROUTE_DEFAULT, self::ROUTE_DEFAULT_URL, $this)
-            ->allows(RequestMethodInterface::METHOD_POST);
+            ->add(self::ROUTE_DEFAULT_URL, self::class, [AuthNotRobot::class]);
 
         View::registerNamespace($this->name(), $this->resourcesFolder() . 'views/');
 
@@ -158,7 +152,7 @@ final class Module extends DescendancyChartModule implements ModuleAssetUrlInter
      * @return ResponseInterface
      */
     #[Override]
-    public function handle(ServerRequestInterface $request): ResponseInterface
+    public function get(ServerRequestInterface $request): ResponseInterface
     {
         $tree = Validator::attributes($request)->tree();
         $xref = Validator::attributes($request)->isXref()->string('xref');
@@ -169,7 +163,7 @@ final class Module extends DescendancyChartModule implements ModuleAssetUrlInter
 
         // Convert POST requests into GET requests for pretty URLs.
         // This also updates the name above the form, which won't get updated if only a POST request is used
-        if ($request->getMethod() === RequestMethodInterface::METHOD_POST) {
+        if ($request->getMethod() === 'POST') {
             return redirect(
                 route(
                     self::ROUTE_DEFAULT,
@@ -225,6 +219,15 @@ final class Module extends DescendancyChartModule implements ModuleAssetUrlInter
     }
 
     /**
+     * Handles the form, which webtrees sends to a method of its own.
+     */
+    #[Override]
+    public function post(ServerRequestInterface $request, Tree $tree): ResponseInterface
+    {
+        return $this->get($request);
+    }
+
+    /**
      * Returns the page title, which names the individual only if the name is visible.
      *
      * @param Individual $individual The individual used in the current chart
@@ -250,7 +253,7 @@ final class Module extends DescendancyChartModule implements ModuleAssetUrlInter
     private function getChartParameters(Tree $tree): array
     {
         return [
-            'rtl'              => I18N::direction() === 'rtl',
+            'rtl'              => I18N::textDirection()->value === 'rtl',
             'nameAbbreviation' => $this->configuration->getNameAbbreviation()
                 ->resolve($tree->getPreference('SURNAME_TRADITION'))
                 ->value,
